@@ -11,7 +11,7 @@ if "carrinho" not in st.session_state:
     st.session_state.carrinho = []
 
 st.title("⚡ Consulta Rápida & Orçamento Express")
-st.caption("Busca instantânea compatível com qualquer planilha de estoque.")
+st.caption("Busca instantânea compatível com qualquer planilha oooode estoque.")
 
 # =====================================================================
 # BLOCO 2: FUNÇÃO PARA LER EXCEL OU CSV BRUTO

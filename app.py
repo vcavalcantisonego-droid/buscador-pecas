@@ -1,27 +1,66 @@
-# =====================================================================
-# BLOCO 1: IMPORTAR FERRAMENTAS
-# =====================================================================
 import streamlit as st
 import pandas as pd
 import urllib.parse
 
 st.set_page_config(page_title="Busca Rápida de Peças", page_icon="⚡", layout="wide")
 
+# --- TELA DE LOGIN ---
+if "logado" not in st.session_state:
+    st.session_state.logado = False
+    st.session_state.loja_atual = ""
+
+try:
+    clientes_cadastrados = st.secrets["clientes"]
+except Exception:
+    clientes_cadastrados = {
+        "admin": {"senha": "1234", "loja": "Modo Teste Local", "status": "ativo"},
+        "caloteiro": {"senha": "1234", "loja": "Loja Bloqueada Teste", "status": "bloqueado"}
+    }
+
+if not st.session_state.logado:
+    col_esq, col_centro, col_dir = st.columns([1, 1.2, 1])
+    with col_centro:
+        st.title("🔐 Acesso ao Sistema")
+        st.caption("Consulta Rápida & Orçamento Express")
+        
+        with st.form("form_login"):
+            usuario = st.text_input("Usuário da Loja:").strip().lower()
+            senha = st.text_input("Senha:", type="password")
+            entrar = st.form_submit_button("Entrar no Sistema", type="primary", use_container_width=True)
+
+            if entrar:
+                if usuario in clientes_cadastrados and clientes_cadastrados[usuario]["senha"] == senha:
+                    dados = clientes_cadastrados[usuario]
+                    if dados["status"] == "ativo":
+                        st.session_state.logado = True
+                        st.session_state.loja_atual = dados["loja"]
+                        st.rerun()
+                    else:
+                        st.error(f"🚫 Acesso suspenso para **{dados['loja']}**. Mensalidade pendente.")
+                else:
+                    st.error("❌ Usuário ou senha incorretos.")
+    st.stop()
+
+# --- SISTEMA PRINCIPAL ---
 if "carrinho" not in st.session_state:
     st.session_state.carrinho = []
 
-st.title("⚡ Consulta Rápida & Orçamento Express")
-st.caption("Busca instantânea compatível com qualquer planilha de estoque.")
+col_titulo, col_sair = st.columns([0.85, 0.15])
+with col_titulo:
+    st.title("⚡ Consulta Rápida & Orçamento Express")
+    st.caption(f"🏢 Conectado: **{st.session_state.loja_atual}**")
+with col_sair:
+    st.write("")
+    if st.button("Sair 🚪", use_container_width=True):
+        st.session_state.logado = False
+        st.session_state.loja_atual = ""
+        st.session_state.carrinho = []
+        st.rerun()
 
-# =====================================================================
-# BLOCO 2: FUNÇÃO PARA LER EXCEL OU CSV BRUTO
-# =====================================================================
 @st.cache_data
 def ler_arquivo_bruto(arquivo):
-    # Verifica se o arquivo termina com .csv ou .xlsx para ler do jeito certo
     nome = arquivo if isinstance(arquivo, str) else arquivo.name.lower()
     if nome.endswith(".csv"):
-        # Tenta ler CSV separado por ponto-e-vírgula (padrão Excel Brasil) ou vírgula
         try:
             return pd.read_csv(arquivo, sep=";", encoding="latin1")
         except Exception:
@@ -29,7 +68,6 @@ def ler_arquivo_bruto(arquivo):
     else:
         return pd.read_excel(arquivo)
 
-# Função auxiliar para tentar adivinhar o índice da coluna automaticamente
 def adivinhar_coluna(colunas, palavras_chave):
     for i, col in enumerate(colunas):
         for chave in palavras_chave:
@@ -37,13 +75,9 @@ def adivinhar_coluna(colunas, palavras_chave):
                 return i
     return 0
 
-# =====================================================================
-# BLOCO 3: BARRA LATERAL (UPLOAD + MAPEADOR DE COLUNAS)
-# =====================================================================
 with st.sidebar:
     st.header("1. Subir Planilha")
     arquivo_upload = st.file_uploader("Exportação do sistema (.xlsx ou .csv)", type=["xlsx", "csv"])
-    
     fonte_dados = arquivo_upload if arquivo_upload is not None else "estoque_teste.xlsx"
 
     try:
@@ -53,34 +87,26 @@ with st.sidebar:
 
         st.divider()
         st.header("2. Configurar Colunas")
-        st.caption("Confirme qual coluna da sua planilha corresponde a cada dado:")
-
         col_cod = st.selectbox("Código da Peça:", colunas_disponiveis, index=adivinhar_coluna(colunas_disponiveis, ["cod", "ref", "sku", "item"]))
         col_desc = st.selectbox("Descrição / Nome:", colunas_disponiveis, index=adivinhar_coluna(colunas_disponiveis, ["desc", "nome", "peca", "produto"]))
         col_saldo = st.selectbox("Saldo em Estoque:", colunas_disponiveis, index=adivinhar_coluna(colunas_disponiveis, ["saldo", "qtd", "est", "disp"]))
         col_preco = st.selectbox("Preço de Venda:", colunas_disponiveis, index=adivinhar_coluna(colunas_disponiveis, ["prec", "vlr", "valor", "pub"]))
         
-        # Aplicação e Locação são opcionais (caso a planilha do Apollo não tenha)
         idx_apl = adivinhar_coluna(opcoes_opcionais, ["apl", "carro", "mod", "veic"])
         col_apl = st.selectbox("Aplicação / Carro (Opcional):", opcoes_opcionais, index=idx_apl)
         
         idx_loc = adivinhar_coluna(opcoes_opcionais, ["loc", "end", "prat", "rua"])
         col_loc = st.selectbox("Locação / Prateleira (Opcional):", opcoes_opcionais, index=idx_loc)
 
-        # =====================================================================
-        # BLOCO 4: PADRONIZAR A TABELA AUTOMATICAMENTE
-        # =====================================================================
         df = pd.DataFrame()
         df["Codigo"] = df_bruto[col_cod].astype(str)
         df["Descricao"] = df_bruto[col_desc].astype(str)
         df["Aplicacao"] = df_bruto[col_apl].astype(str) if col_apl != "(Não tem na planilha)" else "-"
         df["Locacao"] = df_bruto[col_loc].astype(str) if col_loc != "(Não tem na planilha)" else "-"
         
-        # Converte Saldo e Preço para números limpos (mesmo se vier com vírgula ou R$)
         df["Saldo"] = pd.to_numeric(df_bruto[col_saldo], errors="coerce").fillna(0).astype(int)
         preco_limpo = df_bruto[col_preco].astype(str).str.replace("R$", "", regex=False).str.replace(".", "", regex=False).str.replace(",", ".", regex=False).str.strip()
         df["Preco"] = pd.to_numeric(preco_limpo, errors="coerce").fillna(0.0)
-
         planilha_ok = True
 
     except FileNotFoundError:
@@ -90,17 +116,11 @@ with st.sidebar:
         st.error(f"Erro ao ler a planilha: {erro}")
         planilha_ok = False
 
-# =====================================================================
-# BLOCO 5: ÁREA PRINCIPAL (BUSCA + CARRINHO + WHATSAPP)
-# =====================================================================
 if planilha_ok:
     col_busca, col_carrinho = st.columns([0.65, 0.35])
 
     with col_busca:
-        busca = st.text_input(
-            "🔍 Digite o código, nome da peça ou carro:",
-            placeholder="Ex: filtro duster, pastilha, 7701..."
-        )
+        busca = st.text_input("🔍 Digite o código, nome da peça ou carro:", placeholder="Ex: filtro duster, pastilha, 7701...")
 
         if busca:
             palavras = busca.lower().split()
@@ -131,11 +151,7 @@ if planilha_ok:
             c1, c2, c3 = st.columns([0.55, 0.20, 0.25])
             
             with c1:
-                peca_sel = st.selectbox(
-                    "Escolha a peça:",
-                    resultados["Codigo"] + " - " + resultados["Descricao"],
-                    label_visibility="collapsed"
-                )
+                peca_sel = st.selectbox("Escolha a peça:", resultados["Codigo"] + " - " + resultados["Descricao"], label_visibility="collapsed")
             with c2:
                 qtd = st.number_input("Qtd", min_value=1, value=1, label_visibility="collapsed")
             with c3:

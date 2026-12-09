@@ -240,12 +240,12 @@ def gerar_html_romaneio(loja, cliente, placa, vendedor, itens_carrinho):
     </html>
     """
 
-with st.sidebar:
-    st.header("1. Subir Planilha")
-    arquivo_upload = st.file_uploader("Exportação do ERP (.xlsx ou .csv)", type=["xlsx", "csv"])
-    
-    with st.expander("⚙️ Ajustes Avançados da Planilha"):
-        pular_linhas = st.number_input("Pular linhas do topo (cabeçalho):", min_value=0, max_value=30, value=0)
+with st.expander("📂 Importar / Configurar Planilha de Estoque (Qualquer ERP)", expanded=False):
+    c_up1, c_up2 = st.columns([0.7, 0.3])
+    with c_up1:
+        arquivo_upload = st.file_uploader("Exportação do ERP (.xlsx ou .csv)", type=["xlsx", "csv"])
+    with c_up2:
+        pular_linhas = st.number_input("Pular linhas do topo:", min_value=0, max_value=30, value=0)
 
     if arquivo_upload is not None:
         try:
@@ -253,18 +253,19 @@ with st.sidebar:
             colunas_disponiveis = list(df_bruto.columns)
             opcoes_opcionais = ["(Não tem na planilha)"] + colunas_disponiveis
 
-            st.divider()
-            st.header("2. Mapear Colunas")
-            col_cod = st.selectbox("Código da Peça:", colunas_disponiveis, index=adivinhar_coluna(colunas_disponiveis, ["cod", "ref", "sku", "item", "part", "numero"]))
-            col_desc = st.selectbox("Descrição / Nome:", colunas_disponiveis, index=adivinhar_coluna(colunas_disponiveis, ["desc", "nome", "peca", "produto", "denominacao"]))
-            col_saldo = st.selectbox("Saldo em Estoque:", colunas_disponiveis, index=adivinhar_coluna(colunas_disponiveis, ["saldo", "qtd", "est", "disp", "fisico"]))
-            col_preco = st.selectbox("Preço de Venda:", colunas_disponiveis, index=adivinhar_coluna(colunas_disponiveis, ["prec", "vlr", "valor", "pub", "venda", "tabela"]))
-            
-            idx_apl = adivinhar_coluna(opcoes_opcionais, ["apl", "carro", "mod", "veic", "linha"])
-            col_apl = st.selectbox("Aplicação / Carro (Opcional):", opcoes_opcionais, index=idx_apl)
-            
-            idx_loc = adivinhar_coluna(opcoes_opcionais, ["loc", "end", "prat", "rua", "box", "gaveta"])
-            col_loc = st.selectbox("Locação / Prateleira (Opcional):", opcoes_opcionais, index=idx_loc)
+            st.markdown("#### Mapear Colunas")
+            m1, m2, m3 = st.columns(3)
+            with m1:
+                col_cod = st.selectbox("Código da Peça:", colunas_disponiveis, index=adivinhar_coluna(colunas_disponiveis, ["cod", "ref", "sku", "item", "part", "numero"]))
+                col_desc = st.selectbox("Descrição / Nome:", colunas_disponiveis, index=adivinhar_coluna(colunas_disponiveis, ["desc", "nome", "peca", "produto", "denominacao"]))
+            with m2:
+                col_saldo = st.selectbox("Saldo em Estoque:", colunas_disponiveis, index=adivinhar_coluna(colunas_disponiveis, ["saldo", "qtd", "est", "disp", "fisico"]))
+                col_preco = st.selectbox("Preço de Venda:", colunas_disponiveis, index=adivinhar_coluna(colunas_disponiveis, ["prec", "vlr", "valor", "pub", "venda", "tabela"]))
+            with m3:
+                idx_apl = adivinhar_coluna(opcoes_opcionais, ["apl", "carro", "mod", "veic", "linha"])
+                col_apl = st.selectbox("Aplicação / Carro (Opcional):", opcoes_opcionais, index=idx_apl)
+                idx_loc = adivinhar_coluna(opcoes_opcionais, ["loc", "end", "prat", "rua", "box", "gaveta"])
+                col_loc = st.selectbox("Locação / Prateleira (Opcional):", opcoes_opcionais, index=idx_loc)
 
             df = pd.DataFrame()
             df["Codigo"] = df_bruto[col_cod].astype(str).str.strip()
@@ -280,7 +281,6 @@ with st.sidebar:
         st.info("💡 Usando **estoque de demonstração**. Suba sua planilha acima para usar seus dados reais.")
         df = gerar_estoque_demonstracao()
 
-    st.divider()
     st.caption("🛡️ **Selo LGPD:** Planilha processada apenas em memória RAM temporária e descartada ao sair.")
 
     aba_consulta, aba_romaneio, aba_critico = st.tabs([

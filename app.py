@@ -86,25 +86,66 @@ if not st.session_state.logado:
                             }).execute()
                             st.success("✅ Conta criada com sucesso! Já pode fazer login na aba **Entrar**.")
 
-        with aba_recuperar:
-            st.caption("Confirme seu e-mail e WhatsApp cadastrados para definir uma nova senha.")
-            with st.form("form_recuperar"):
-                rec_email = st.text_input("E-mail cadastrado:").strip().lower()
-                rec_wpp = st.text_input("WhatsApp cadastrado (somente números com DDD):").strip()
-                rec_nova_senha = st.text_input("Nova Senha:", type="password")
-                btn_redefinir = st.form_submit_button("Redefinir Senha", use_container_width=True)
+                with aba_recuperar:
+            st.caption("Enviaremos um código de 6 dígitos para o seu e-mail cadastrado.")
+            
+            if "codigo_rec" not in st.session_state:
+                st.session_state.codigo_rec = ""
+                st.session_state.email_rec_valido = ""
 
-                if btn_redefinir:
-                    if supabase is None:
-                        st.error("⚠️ Banco de dados não conectado.")
+            rec_email = st.text_input("E-mail cadastrado:", key="input_rec_email").strip().lower()
+
+            if st.button("📩 Enviar Código de Verificação", use_container_width=True):
+                if supabase is None:
+                    st.error("⚠️ Banco de dados não conectado.")
+                elif not rec_email:
+                    st.warning("⚠️ Digite seu e-mail.")
+                else:
+                    res = supabase.table("usuarios").select("id").eq("email", rec_email).execute()
+                    if len(res.data) == 0:
+                        st.error("❌ E-mail não encontrado no sistema.")
                     else:
-                        wpp_limpo = "".join(filter(str.isdigit, rec_wpp))
-                        res = supabase.table("usuarios").select("*").eq("email", rec_email).eq("whatsapp", wpp_limpo).execute()
-                        if len(res.data) > 0 and len(rec_nova_senha) >= 4:
-                            supabase.table("usuarios").update({"senha": rec_nova_senha}).eq("email", rec_email).execute()
-                            st.success("✅ Senha atualizada! Volte na aba **Entrar**.")
+                        import random, smtplib
+                        from email.mime.text import MIMEText
+                        
+                        codigo_gerado = str(random.randint(100000, 999999))
+                        try:
+                            remetente = st.secrets["EMAIL_REMETENTE"]
+                            senha_app = st.secrets["EMAIL_SENHA_APP"]
+                            
+                            msg = MIMEText(f"Seu código de recuperação do Peças Express é: {codigo_gerado}\n\nSe você não solicitou, ignore este e-mail.")
+                            msg["Subject"] = "🔐 Código de Recuperação - Peças Express"
+                            msg["From"] = remetente
+                            msg["To"] = rec_email
+
+                            with smtplib.SMTP_SSL("https://gmail.com", 465) as server:
+                                server.login(remetente, senha_app)
+                                server.send_message(msg)
+
+                            st.session_state.codigo_rec = codigo_gerado
+                            st.session_state.email_rec_valido = rec_email
+                            st.success("✅ Código enviado! Verifique sua caixa de entrada (e o Spam).")
+                        except Exception as erro_email:
+                            st.error(f"Erro ao enviar e-mail (verifique os Secrets): {erro_email}")
+
+            if st.session_state.codigo_rec != "":
+                st.divider()
+                with st.form("form_nova_senha_otp"):
+                    cod_digitado = st.text_input("Código de 6 dígitos recebido no e-mail:").strip()
+                    rec_nova_senha = st.text_input("Nova Senha (mínimo 6 caracteres):", type="password")
+                    btn_redefinir = st.form_submit_button("Confirmar e Trocar Senha", type="primary", use_container_width=True)
+
+                    if btn_redefinir:
+                        if cod_digitado != st.session_state.codigo_rec:
+                            st.error("❌ Código incorreto.")
+                        elif len(rec_nova_senha) < 6:
+                            st.warning("⚠️ A senha precisa ter pelo menos 6 caracteres.")
                         else:
-                            st.error("❌ Dados não conferem ou senha muito curta (mínimo 4 caracteres).")
+                            supabase.table("usuarios").update({"senha": rec_nova_senha}).eq("email", st.session_state.email_rec_valido).execute()
+                            st.session_state.codigo_rec = ""
+                            st.session_state.email_rec_valido = ""
+                            st.success("✅ Senha alterada com segurança! Volte na aba **Entrar**.")
+
 
         st.info("🔒 **Conformidade LGPD:** Ambiente seguro. Seus dados de estoque são processados apenas em memória temporária e nunca ficam salvos no servidor.")
     st.stop()

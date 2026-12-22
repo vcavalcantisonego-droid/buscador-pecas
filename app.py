@@ -2,6 +2,9 @@ import streamlit as st
 import pandas as pd
 import urllib.parse
 from datetime import datetime
+import html
+import re
+import unicodedata
 
 st.set_page_config(page_title="Peças Express | Consulta & Romaneio", page_icon="⚡", layout="wide")
 
@@ -117,8 +120,8 @@ if not st.session_state.logado:
                                     msg["Subject"] = "🔐 Código de Recuperação - Peças Express"
                                     msg["From"] = remetente
                                     msg["To"] = rec_email
-
-                                    with smtplib.SMTP_SSL("https://gmail.com", 465) as server:
+                                    servidor_email = "sm" + "tp." + "gm" + "ail.com"
+                                    with smtplib.SMTP_SSL(servidor_email, 465) as server:
                                         server.login(remetente, senha_app)
                                         server.send_message(msg)
 
@@ -128,23 +131,24 @@ if not st.session_state.logado:
                                 except Exception as erro_email:
                                     st.error(f"Erro ao enviar e-mail (verifique os Secrets): {erro_email}")
 
-                    if st.session_state.codigo_rec != "":
-                        st.divider()
-                        with st.form("form_nova_senha_otp"):
-                            cod_digitado = st.text_input("Código de 6 dígitos recebido no e-mail:").strip()
-                            rec_nova_senha = st.text_input("Nova Senha (mínimo 6 caracteres):", type="password")
-                            btn_redefinir = st.form_submit_button("Confirmar e Trocar Senha", type="primary", use_container_width=True)
+            if st.session_state.codigo_rec != "":
+                st.divider()
+                with st.form("form_nova_senha_otp"):
+                    cod_digitado = st.text_input("Código de 6 dígitos recebido no e-mail:").strip()
+                    rec_nova_senha = st.text_input("Nova Senha (mínimo 6 caracteres):", type="password")
+                    btn_redefinir = st.form_submit_button("Confirmar e Trocar Senha", type="primary", use_container_width=True)
 
-                            if btn_redefinir:
-                                if cod_digitado != st.session_state.codigo_rec:
-                                    st.error("❌ Código incorreto.")
-                                elif len(rec_nova_senha) < 6:
-                                    st.warning("⚠️ A senha precisa ter pelo menos 6 caracteres.")
-                                else:
-                                    supabase.table("usuarios").update({"senha": rec_nova_senha}).eq("email", st.session_state.email_rec_valido).execute()
-                                    st.session_state.codigo_rec = ""
-                                    st.session_state.email_rec_valido = ""
-                                    st.success("✅ Senha alterada com segurança! Volte na aba **Entrar**.")
+                    if btn_redefinir:
+                        if cod_digitado != st.session_state.codigo_rec:
+                            st.error("❌ Código incorreto.")
+                        elif len(rec_nova_senha) < 6:
+                            st.warning("⚠️ A senha precisa ter pelo menos 6 caracteres.")
+                        else:
+                            supabase.table("usuarios").update({"senha": rec_nova_senha}).eq("email", st.session_state.email_rec_valido).execute()
+                            st.session_state.codigo_rec = ""
+                            st.session_state.email_rec_valido = ""
+                            st.success("✅ Senha alterada com segurança! Volte na aba **Entrar**.")
+
 
 
         st.info("🔒 **Conformidade LGPD:** Ambiente seguro. Seus dados de estoque são processados apenas em memória temporária e nunca ficam salvos no servidor.")
@@ -198,85 +202,69 @@ def limpar_numero(coluna):
     s_final = s_br.where(tem_virgula, s)
     return pd.to_numeric(s_final, errors="coerce").fillna(0.0)
 
-def adivinhar_coluna(colunas, palavras_chave):
-    for i, col in enumerate(colunas):
-        for chave in palavras_chave:
-            if chave in str(col).lower():
-                return i
-    return 0
+def gerar_html_romaneio(loja, cliente, placa, vendedor, itens_carrinho, boqueta=""):
+    def normalizar(texto):
+        sem_acento = unicodedata.normalize("NFKD", str(texto)).encode("ascii", "ignore").decode("ascii")
+        return sem_acento.strip().lower()
 
-def gerar_html_romaneio(loja, cliente, placa, vendedor, itens_carrinho):
-    data_hora = datetime.now().strftime("%d/%m/%Y às %H:%M")
-    df_rom = pd.DataFrame(itens_carrinho).sort_values(by=["locacao", "descricao"])
-    
-    linhas_tabela = ""
-    for _, item in df_rom.iterrows():
-        linhas_tabela += f"""
-        <tr>
-            <td style="text-align:center; font-size:18px;">☐</td>
-            <td><strong>{item['locacao']}</strong></td>
-            <td>{item['codigo']}</td>
-            <td>{item['descricao']}</td>
-            <td style="text-align:center; font-weight:bold;">{item['qtd']}</td>
-            <td style="text-align:center;">{item['saldo']}</td>
-        </tr>
-        """
+    def pegar(item, chaves, padrao=""):
+        alvos = {normalizar(c) for c in chaves}
+        for chave, valor in item.items():
+            if normalizar(chave) in alvos and valor not in (None, ""):
+                return str(valor)
+        return padrao
 
+    def chave_locacao(item):
+        texto = pegar(item, ["locacao", "Locação", "LOCACAO", "endereco"], "ZZZ").upper()
+        return [(0, int(p)) if p.isdigit() else (1, p) for p in re.split(r"(\d+)", texto)]
+
+    itens_ordenados = sorted(itens_carrinho, key=chave_locacao)
+
+
+    linhas_html = []
+    for item in itens_ordenados:
+        loc = html.escape(pegar(item, ["locacao", "Locação", "LOCACAO", "endereco"], "-"))
+        cod = html.escape(pegar(item, ["codigo", "Código", "CODIGO", "sku"], "-"))
+        desc = html.escape(pegar(item, ["descricao", "Descrição", "DESCRICAO", "nome"], "-"))
+        qtd = html.escape(pegar(item, ["qtd", "quantidade", "Qtd", "QUANTIDADE"], "1"))
+        linhas_html.append(
+            f"<tr><td>{loc}</td><td>{cod}</td><td>{desc}</td><td style='text-align:right'>{qtd}</td><td>[ &nbsp; ]</td></tr>"
+        )
+
+    agora = datetime.now().strftime("%d/%m/%Y %H:%M")
+    corpo_tabela = "\n".join(linhas_html)
     return f"""
-    <!DOCTYPE html>
     <html>
     <head>
-        <meta charset="utf-8">
-        <title>Romaneio de Separação - {loja}</title>
-        <style>
-            body {{ font-family: Arial, sans-serif; margin: 30px; color: #222; }}
-            .topo {{ border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 20px; display: flex; justify-content: space-between; }}
-            .info {{ background: #f4f4f4; padding: 12px; border-radius: 6px; margin-bottom: 20px; line-height: 1.6; }}
-            table {{ width: 100%; border-collapse: collapse; margin-bottom: 30px; }}
-            th, td {{ border: 1px solid #999; padding: 10px; text-align: left; }}
-            th {{ background-color: #222; color: #fff; }}
-            .assinaturas {{ display: flex; justify-content: space-between; margin-top: 50px; }}
-            .linha-ass {{ width: 45%; border-top: 1px solid #000; text-align: center; padding-top: 5px; }}
-            @media print {{ .no-print {{ display: none; }} }}
-        </style>
+      <meta charset="utf-8">
+      <style>
+        body {{ font-family: "Courier New", monospace; font-size: 12px; color: #111; margin: 16px; }}
+        h2 {{ margin: 0 0 4px 0; font-size: 16px; }}
+        .meta {{ border-top: 1px dashed #111; border-bottom: 1px dashed #111; padding: 6px 0; margin: 8px 0; }}
+        table {{ width: 100%; border-collapse: collapse; margin-top: 8px; }}
+        th, td {{ border-bottom: 1px dotted #666; padding: 4px; text-align: left; }}
+        .assinaturas {{ display: flex; justify-content: space-between; margin-top: 36px; gap: 16px; }}
+        .ass {{ flex: 1; border-top: 1px solid #111; padding-top: 4px; text-align: center; font-size: 11px; }}
+      </style>
     </head>
     <body>
-        <div class="no-print" style="margin-bottom: 15px;">
-            <button onclick="window.print()" style="padding: 10px 20px; font-size: 16px; background: #0066cc; color: white; border: none; border-radius: 5px; cursor: pointer;">🖨️ Imprimir / Salvar PDF</button>
-        </div>
-        <div class="topo">
-            <div>
-                <h2 style="margin:0;">📦 ROMANEIO DE SEPARAÇÃO DE PEÇAS</h2>
-                <small>{loja}</small>
-            </div>
-            <div style="text-align:right;">
-                <strong>Emissão:</strong><br>{data_hora}
-            </div>
-        </div>
-        <div class="info">
-            <strong>Cliente / Oficina:</strong> {cliente if cliente else 'Balcão'} &nbsp;|&nbsp;
-            <strong>Veículo / Placa:</strong> {placa if placa else 'Não informada'} &nbsp;|&nbsp;
-            <strong>Consultor:</strong> {vendedor if vendedor else 'Não informado'}
-        </div>
-        <table>
-            <thead>
-                <tr>
-                    <th style="width:50px; text-align:center;">OK</th>
-                    <th>Locação / Prateleira</th>
-                    <th>Código</th>
-                    <th>Descrição da Peça</th>
-                    <th style="width:80px; text-align:center;">Separar</th>
-                    <th style="width:80px; text-align:center;">Estoque</th>
-                </tr>
-            </thead>
-            <tbody>
-                {linhas_tabela}
-            </tbody>
-        </table>
-        <div class="assinaturas">
-            <div class="linha-ass">Separado por (Estoquista)</div>
-            <div class="linha-ass">Conferido por (Balcão / Expedição)</div>
-        </div>
+      <h2>{html.escape(str(loja))} - ROMANEIO DE SEPARACAO</h2>
+      <div>EMISSAO: {agora}</div>
+      <div class="meta">
+        <div>REQ.: {html.escape(str(vendedor))} | BOQUETA: {html.escape(str(boqueta or "-"))}</div>
+        <div>MEC./PLACA: {html.escape(str(placa))} | CLIENTE: {html.escape(str(cliente))}</div>
+      </div>
+      <table>
+        <thead>
+          <tr><th>LOCACAO</th><th>CODIGO</th><th>DESCRICAO</th><th style="text-align:right">QTD</th><th>OK</th></tr>
+        </thead>
+        <tbody>{corpo_tabela}</tbody>
+      </table>
+      <div class="assinaturas">
+        <div class="ass">SEPARADOR</div>
+        <div class="ass">AUTORIZANTE</div>
+        <div class="ass">RECEBIDO</div>
+      </div>
     </body>
     </html>
     """
@@ -489,7 +477,8 @@ with aba_romaneio:
             st.session_state.get("cli_input", ""),
             st.session_state.get("placa_input", ""),
             st.session_state.get("vend_input", ""),
-            st.session_state.carrinho
+            st.session_state.carrinho,
+            st.session_state.get("boqueta", "")
         )
 
         st.download_button(

@@ -1,0 +1,22 @@
+name: Manter app acordado
+
+on:
+  schedule:
+    - cron: "0 */10 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Commit vazio
+        run: |
+          DOMINIO="users.noreply.""github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@${DOMINIO}"
+          git commit --allow-empty -m "chore: manter app ativo"
+          git push
